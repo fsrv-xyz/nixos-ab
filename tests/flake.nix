@@ -71,17 +71,33 @@
               (image { }).options.system.stateVersion.highestPrio < (nixpkgs.lib.mkOptionDefault { }).priority;
             pkgs.emptyFile;
         };
+      upgrades = lib.zipListsWith (
+        older: newer:
+        lib.nameValuePair "upgrade${lib.removePrefix "nixpkgs" older}${lib.removePrefix "nixpkgs" newer}" (
+          inputs.${older}.legacyPackages.x86_64-linux.testers.runNixOSTest {
+            imports = [
+              (import ./upgrade.nix {
+                inherit nixos-ab;
+                newer = inputs.${newer}.legacyPackages.x86_64-linux;
+              })
+            ];
+            defaults.imports = [ nixos-ab.nixosModules.default ];
+          }
+        )
+      ) releases (lib.tail releases);
     in
     {
       # the tools CI lints with
       legacyPackages.x86_64-linux = oldest.legacyPackages.x86_64-linux;
-      checks.x86_64-linux = lib.mergeAttrsList (
-        map (
-          input:
-          lib.mapAttrs' (check: lib.nameValuePair "${check}${lib.removePrefix "nixpkgs" input}") (
-            checksFor inputs.${input}
-          )
-        ) releases
-      );
+      checks.x86_64-linux =
+        lib.mergeAttrsList (
+          map (
+            input:
+            lib.mapAttrs' (check: lib.nameValuePair "${check}${lib.removePrefix "nixpkgs" input}") (
+              checksFor inputs.${input}
+            )
+          ) releases
+        )
+        // lib.listToAttrs upgrades;
     };
 }
