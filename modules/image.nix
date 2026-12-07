@@ -96,6 +96,8 @@ in
 
     boot.loader.grub.enable = false;
     boot.uki.version = number;
+    # without IMAGE_VERSION, which newer nixpkgs omit when unset, systemd-boot orders UKIs by VERSION
+    system.nixos.extraOSReleaseArgs.IMAGE_VERSION = "";
     # /usr is the read-only verity store
     system.activationScripts.usrbinenv = lib.mkForce "";
 
