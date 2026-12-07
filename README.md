@@ -52,8 +52,13 @@ reboot; set it yourself once a service keeps its data on `/state`. Images come w
 `new-host` adds a host to a repository with one directory per host:
 
 ```sh
-nix run 'github:fsrv-xyz/nixos-ab?dir=tools#new-host' -- wyse3040
+nix run --inputs-from . 'flake:nixos-ab?dir=tools#new-host' -- wyse3040
 ```
+
+The tools are those of the nixos-ab that the repository's `flake.lock` pins as
+its input `nixos-ab`, so they match the images built there; `flake:` keeps
+`?dir=tools` from being read as a path. A repository without a `flake.nix` yet
+names the source instead: `nix run 'github:fsrv-xyz/nixos-ab?dir=tools#new-host'`.
 
 It generates the host's SSH key and creates `hosts/<name>/` with a base
 `default.nix` (as `examples/ssh`, with a plain `/state` and sops-nix),
@@ -91,7 +96,7 @@ repository, on a machine running a rescue or live system with `zstd`:
 
 ```sh
 nix build .#wyse3040.image
-nix run 'github:fsrv-xyz/nixos-ab?dir=tools#install-host' -- --reboot wyse3040 root@rescue /dev/mmcblk0
+nix run --inputs-from . 'flake:nixos-ab?dir=tools#install-host' -- --reboot wyse3040 root@rescue /dev/mmcblk0
 ```
 
 It shows the disk and asks for the host's name, streams the compressed image,
@@ -126,7 +131,7 @@ Without a web server, `update-host` serves the update from your machine
 through the SSH connection; sysupdate still streams it straight into the slot:
 
 ```sh
-nix run 'github:fsrv-xyz/nixos-ab?dir=tools#update-host' -- --reboot root@device
+nix run --inputs-from . 'flake:nixos-ab?dir=tools#update-host' -- --reboot root@device
 ```
 
 It checks `SHA256SUMS` and runs `ab-update` against the update (default
