@@ -88,18 +88,27 @@ in
     environment.etc.generation.text = "cut";
     services.openssh.openFirewall = false;
   };
-  # never started: each boot of its image fails a check of its own, after the generic one passed
+  # never started: in each boot of its image a check of its own is skipped, as what it requires fails
+  # after the generic check passed
   nodes.unhealthy = {
     imports = [ device ];
     environment.etc.generation.text = "unhealthy";
     ab.rollback.timeout = "30s";
-    systemd.services.unhealthy = {
-      requiredBy = [ "boot-complete.target" ];
-      before = [ "boot-complete.target" ];
+    systemd.services.uplink = {
       after = [ "systemd-boot-check-no-failures.service" ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${pkgs.coreutils}/bin/false";
+      };
+    };
+    systemd.services.uplink-check = {
+      requiredBy = [ "boot-complete.target" ];
+      before = [ "boot-complete.target" ];
+      requires = [ "uplink.service" ];
+      after = [ "uplink.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.coreutils}/bin/true";
       };
     };
   };
@@ -261,9 +270,9 @@ in
           print(out)
           assert status != 0, out
           waiting = [l for l in out.splitlines() if "not blessed yet:" in l]
-          assert any("unhealthy.service failed" in l and "it reboots at" in l for l in waiting), out
+          assert any("uplink.service failed" in l and "it reboots at" in l for l in waiting), out
           last = [l for l in out.splitlines() if "failed its health check on its last try:" in l]
-          assert len(last) == 1 and "unhealthy.service" in last[0] and "no-failures" not in last[0], out
+          assert len(last) == 1 and last[0].endswith(": uplink.service"), out
           assert "rolled back" not in out, out
           client.wait_until_succeeds("[ $(ssh -n root@rescue cat /etc/generation) = update ]", timeout=300)
     '';

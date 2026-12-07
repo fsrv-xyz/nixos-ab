@@ -109,18 +109,17 @@ while :; do
       ;;
     esac
     [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id reported=''
-    if { read -r required && read -r status; } < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
-      "$target" 'systemctl show --property Requires --value boot-complete.target; ab-status -json=short' 2>/dev/null); then
+    if { read -r complete jobs && read -r status; } < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
+      "$target" 'echo "$(systemctl is-active boot-complete.target) $(systemctl list-jobs --no-legend boot-complete.target | wc -l)"
+        ab-status -json=short' 2>/dev/null); then
       failed=$(yq -p json -o yaml '.failedUnits // [] | join(", ")' <<<"$status")
       at=$(yq -p json -o yaml '.rebootAt // ""' <<<"$status")
       waiting="$target runs $entry, not blessed yet${failed:+: $failed failed}${at:+; it reboots at $(date -d "$at" +%T)}"
       [[ $waiting == "$reported" ]] || echo "update-host: $waiting"
       reported=$waiting
-      # dirty: no tries left, so this boot decides, and it never reaches boot-complete.target past a failed requirement
-      for unit in $required; do
-        [[ $assessment != dirty || ", $failed, " != *", $unit, "* ]] ||
-          fail "$target runs $entry, which failed its health check on its last try: $failed"
-      done
+      # dirty: no tries left, so this boot decides; without a job left, boot-complete.target stays out of its reach
+      [[ $assessment != dirty || $complete == active || $jobs != 0 ]] ||
+        fail "$target runs $entry, which failed its health check on its last try${failed:+: $failed}"
     fi
   fi
   # before the reboot, a connection shared through ControlMaster skipped this check
