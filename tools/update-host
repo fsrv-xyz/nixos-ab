@@ -98,7 +98,8 @@ while :; do
     cat "$tmp/ssh" >&2
     fail "$target: no answer from a new boot for $((patience / 60)) minutes"
   fi
-  if read -r id running _ assessment entry < <(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
+  # timeout: a command that hangs on a live connection would keep the deadline from being checked
+  if read -r id running _ assessment entry < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
     "$target" "$probe" 2>"$tmp/ssh") && [[ $id != "$previous" ]]; then
     [[ $running == "$usrhash" ]] || fail "$target rolled back to $entry"
     case $assessment in
@@ -107,8 +108,8 @@ while :; do
       exit 0
       ;;
     esac
-    [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id
-    if status=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 "$target" ab-status -json=short 2>/dev/null); then
+    [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id reported=''
+    if status=$(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 "$target" ab-status -json=short 2>/dev/null); then
       failed=$(yq -p json -o yaml '.failedUnits // [] | join(", ")' <<<"$status")
       at=$(yq -p json -o yaml '.rebootAt // ""' <<<"$status")
       waiting="$target runs $entry, not blessed yet${failed:+: $failed failed}${at:+; it reboots at $(date -d "$at" +%T)}"
