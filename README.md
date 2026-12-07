@@ -133,7 +133,9 @@ It checks `SHA256SUMS` and runs `ab-update` against the update (default
 `./result`, or the `update/` of a release). With `--reboot` it reboots the
 device unless it runs the image already, and waits for the boot of the update
 to be blessed; if the device falls back to the previous image instead, it says
-so and fails. It gives up once no new boot shows up for 20 minutes, which a
+so and fails. Meanwhile it shows, from `ab-status`, the failed units of each
+boot and when it reboots, and fails once the last try has failed its health
+check. It gives up once no new boot shows up for 20 minutes, which a
 reboot plus `ab.rollback.timeout` has to stay below. Waiting needs an SSH login
 without a prompt, such as a key in an agent, and a host key in `known_hosts`
 that survives the reboot, such as the one `new-host` puts on `/state`: the

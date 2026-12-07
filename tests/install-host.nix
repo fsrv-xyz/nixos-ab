@@ -56,6 +56,7 @@ in
         nodes.updated.system.build.update
         nodes.switched.system.build.update
         nodes.cut.system.build.update
+        nodes.unhealthy.system.build.update
       ];
     };
   nodes.rescue = {
@@ -87,6 +88,30 @@ in
     environment.etc.generation.text = "cut";
     services.openssh.openFirewall = false;
   };
+  # never started: in each boot of its image a check of its own is skipped, as what it requires fails
+  # after the generic check passed
+  nodes.unhealthy = {
+    imports = [ device ];
+    environment.etc.generation.text = "unhealthy";
+    ab.rollback.timeout = "30s";
+    systemd.services.uplink = {
+      after = [ "systemd-boot-check-no-failures.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.coreutils}/bin/false";
+      };
+    };
+    systemd.services.uplink-check = {
+      requiredBy = [ "boot-complete.target" ];
+      before = [ "boot-complete.target" ];
+      requires = [ "uplink.service" ];
+      after = [ "uplink.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.coreutils}/bin/true";
+      };
+    };
+  };
 
   testScript =
     { nodes, ... }:
@@ -95,6 +120,7 @@ in
       inherit (nodes.updated.system.build) update;
       switched = nodes.switched.system.build.update;
       cut = nodes.cut.system.build.update;
+      unhealthy = nodes.unhealthy.system.build.update;
       closure = pkgs.closureInfo {
         rootPaths = [
           diskImage
@@ -238,5 +264,18 @@ in
           device.connect()
           assert generation() == "update"
           assert boot_id() != boot
+
+      with subtest("update-host --reboot names the failed units and stops at the last try of an update"):
+          status, out = client.execute("update-host --reboot root@rescue ${unhealthy} 2>&1", timeout=900)
+          print(out)
+          assert status != 0, out
+          waiting = [l for l in out.splitlines() if "not blessed yet:" in l]
+          assert any("uplink.service failed" in l and "it reboots at" in l for l in waiting), out
+          last = [l for l in out.splitlines() if "failed its health check on its last try:" in l]
+          assert len(last) == 1 and last[0].endswith(": uplink.service"), out
+          assert "rolled back" not in out, out
+          # the shell is a boot's before the update's; unconnected, the driver leaves it out of its final sync
+          device.connected = False
+          client.wait_until_succeeds("[ $(ssh -n root@rescue cat /etc/generation) = update ]", timeout=300)
     '';
 }

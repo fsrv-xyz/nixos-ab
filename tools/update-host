@@ -92,13 +92,14 @@ else
 fi
 # an unblessed boot reboots until systemd-boot falls back, up to three tries
 patience=1200
-deadline=$((SECONDS + patience)) seen=$previous
+deadline=$((SECONDS + patience)) seen=$previous reported=''
 while :; do
   if ((SECONDS >= deadline)); then
     cat "$tmp/ssh" >&2
     fail "$target: no answer from a new boot for $((patience / 60)) minutes"
   fi
-  if read -r id running _ assessment entry < <(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
+  # timeout: a command that hangs on a live connection would keep the deadline from being checked
+  if read -r id running _ assessment entry < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
     "$target" "$probe" 2>"$tmp/ssh") && [[ $id != "$previous" ]]; then
     [[ $running == "$usrhash" ]] || fail "$target rolled back to $entry"
     case $assessment in
@@ -107,7 +108,21 @@ while :; do
       exit 0
       ;;
     esac
-    [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id
+    [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id reported=''
+    # the job before the state: a job that ends in between leaves the target active, not jobless and inactive
+    if { read -r boot jobs complete && read -r status; } < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
+      "$target" 'echo "$(</proc/sys/kernel/random/boot_id) $(systemctl list-jobs --no-legend boot-complete.target | wc -l)" \
+          "$(systemctl is-active boot-complete.target)"
+        ab-status -json=short' 2>/dev/null) && [[ $boot == "$id" ]]; then
+      failed=$(yq -p json -o yaml '.failedUnits // [] | join(", ")' <<<"$status")
+      at=$(yq -p json -o yaml '.rebootAt // ""' <<<"$status")
+      waiting="$target runs $entry, not blessed yet${failed:+: $failed failed}${at:+; it reboots at $(date -d "$at" +%T)}"
+      [[ $waiting == "$reported" ]] || echo "update-host: $waiting"
+      reported=$waiting
+      # dirty: no tries left, so this boot decides; without a job left, boot-complete.target stays out of its reach
+      [[ $assessment != dirty || $complete == active || $jobs != 0 ]] ||
+        fail "$target runs $entry, which failed its health check on its last try${failed:+: $failed}"
+    fi
   fi
   # before the reboot, a connection shared through ControlMaster skipped this check
   if [[ $(<"$tmp/ssh") == *"Host key verification failed"* ]]; then

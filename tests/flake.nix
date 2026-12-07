@@ -50,6 +50,7 @@
             nodes.updated.imports = [ nixos-ab.nixosModules.default ];
             nodes.switched.imports = [ nixos-ab.nixosModules.default ];
             nodes.cut.imports = [ nixos-ab.nixosModules.default ];
+            nodes.unhealthy.imports = [ nixos-ab.nixosModules.default ];
           };
           new-host = pkgs.callPackage ./new-host.nix { new-host = tools; };
           hosts =
