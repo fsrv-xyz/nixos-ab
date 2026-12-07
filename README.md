@@ -391,6 +391,8 @@ keys and checks who can decrypt what. `install-host` writes a host to the disk
 of a rescue VM, which then boots it as the host, and `update-host` updates it
 and waits for the blessed boot of the update, then switches it to another one
 within that boot, returns from one that lets no new SSH login in and installs
-none on a device whose `ab-update` knows no `-confirm`. Evaluation checks cover
-the `system.image.version` assertion, the `system.stateVersion` default and
+none on a device whose `ab-update` knows no `-confirm`. For each pair of
+releases the tests name, an image updates to one of the newer release and back
+to one of its own, which boots by its number. Evaluation checks cover the
+`system.image.version` assertion, the `system.stateVersion` default and
 `lib.hosts`.
