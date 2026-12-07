@@ -1,5 +1,6 @@
 {
   config,
+  options,
   lib,
   pkgs,
   modulesPath,
@@ -94,7 +95,6 @@ in
     boot.kernelParams = [ "systemd.machine_id=firmware" ];
 
     boot.loader.grub.enable = false;
-    boot.initrd.systemd.enable = true;
     boot.uki.version = number;
     # /usr is the read-only verity store
     system.activationScripts.usrbinenv = lib.mkForce "";
@@ -167,7 +167,8 @@ in
           };
         });
 
-    image.repart = {
+    # newer nixpkgs require it, older ones lack the option
+    image.repart = lib.optionalAttrs (options.image.repart ? enable) { enable = true; } // {
       name = id;
       split = true;
       verityStore.enable = true;
