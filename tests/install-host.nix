@@ -56,6 +56,7 @@ in
         nodes.updated.system.build.update
         nodes.switched.system.build.update
         nodes.cut.system.build.update
+        nodes.unhealthy.system.build.update
       ];
     };
   nodes.rescue = {
@@ -87,6 +88,19 @@ in
     environment.etc.generation.text = "cut";
     services.openssh.openFirewall = false;
   };
+  # never started: each boot of its image fails the health check
+  nodes.unhealthy = {
+    imports = [ device ];
+    environment.etc.generation.text = "unhealthy";
+    ab.rollback.timeout = "30s";
+    systemd.services.unhealthy = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.coreutils}/bin/false";
+      };
+    };
+  };
 
   testScript =
     { nodes, ... }:
@@ -95,6 +109,7 @@ in
       inherit (nodes.updated.system.build) update;
       switched = nodes.switched.system.build.update;
       cut = nodes.cut.system.build.update;
+      unhealthy = nodes.unhealthy.system.build.update;
       closure = pkgs.closureInfo {
         rootPaths = [
           diskImage
@@ -238,5 +253,16 @@ in
           device.connect()
           assert generation() == "update"
           assert boot_id() != boot
+
+      with subtest("update-host --reboot names the failed units and stops at the last try of an update"):
+          status, out = client.execute("update-host --reboot root@rescue ${unhealthy} 2>&1", timeout=900)
+          print(out)
+          assert status != 0, out
+          waiting = [l for l in out.splitlines() if "not blessed yet:" in l]
+          assert any("unhealthy.service failed" in l and "it reboots at" in l for l in waiting), out
+          last = [l for l in out.splitlines() if "failed its health check on its last try:" in l]
+          assert len(last) == 1 and "unhealthy.service" in last[0], out
+          assert "rolled back" not in out, out
+          client.wait_until_succeeds("[ $(ssh -n root@rescue cat /etc/generation) = update ]", timeout=300)
     '';
 }

@@ -92,7 +92,7 @@ else
 fi
 # an unblessed boot reboots until systemd-boot falls back, up to three tries
 patience=1200
-deadline=$((SECONDS + patience)) seen=$previous
+deadline=$((SECONDS + patience)) seen=$previous reported=''
 while :; do
   if ((SECONDS >= deadline)); then
     cat "$tmp/ssh" >&2
@@ -108,6 +108,16 @@ while :; do
       ;;
     esac
     [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id
+    if status=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 "$target" ab-status -json=short 2>/dev/null); then
+      failed=$(yq -p json -o yaml '.failedUnits // [] | join(", ")' <<<"$status")
+      at=$(yq -p json -o yaml '.rebootAt // ""' <<<"$status")
+      waiting="$target runs $entry, not blessed yet${failed:+: $failed failed}${at:+; it reboots at $(date -d "$at" +%T)}"
+      [[ $waiting == "$reported" ]] || echo "update-host: $waiting"
+      reported=$waiting
+      # dirty: no tries left, so this boot decides
+      [[ $assessment != dirty || $failed != *systemd-boot-check-no-failures.service* ]] ||
+        fail "$target runs $entry, which failed its health check on its last try: $failed"
+    fi
   fi
   # before the reboot, a connection shared through ControlMaster skipped this check
   if [[ $(<"$tmp/ssh") == *"Host key verification failed"* ]]; then
