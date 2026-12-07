@@ -8,20 +8,22 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    outputs:
+      vm-tests: ${{ steps.checks.outputs.vm-tests }}
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
       - name: actionlint
-        run: nix run --inputs-from ./tests nixpkgs#actionlint
+        run: nix run ./tests#actionlint
       - name: nixfmt
-        run: git ls-files -z '*.nix' | xargs -0 nix run --inputs-from ./tests nixpkgs#nixfmt -- --check
+        run: git ls-files -z '*.nix' | xargs -0 nix run ./tests#nixfmt -- --check
       - name: deadnix
-        run: nix run --inputs-from ./tests nixpkgs#deadnix -- --fail .
+        run: nix run ./tests#deadnix -- --fail .
       - name: shellcheck
-        run: nix run --inputs-from ./tests nixpkgs#shellcheck -- -S warning tools/new-host tools/install-host tools/update-host modules/ab-overlay.sh
+        run: nix run ./tests#shellcheck -- -S warning tools/new-host tools/install-host tools/update-host modules/ab-overlay.sh
       - name: Go
         working-directory: ab-update
-        shell: nix shell --inputs-from ../tests nixpkgs#go --command bash -e {0}
+        shell: nix shell ../tests#go --command bash -e {0}
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
@@ -29,7 +31,12 @@ jobs:
       - name: Evaluate checks
         run: nix flake check ./tests --no-build
       - name: Checks without a VM
-        run: nix build ./tests#checks.x86_64-linux.new-host ./tests#checks.x86_64-linux.hosts -L
+        id: checks
+        run: |
+          # runNixOSTest checks carry a driver
+          vm=$(nix eval --json ./tests#checks.x86_64-linux --apply 'builtins.mapAttrs (_: check: check ? driver)')
+          echo "vm-tests=$(jq -c '[to_entries[] | select(.value) | .key]' <<<"$vm")" >> "$GITHUB_OUTPUT"
+          jq -r 'to_entries[] | select(.value | not) | "./tests#checks.x86_64-linux.\(.key)"' <<<"$vm" | xargs -r nix build -L
 
   vm-test:
     needs: lint
@@ -37,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [ab, switch, state-plain, install-host]
+        check: ${{ fromJSON(needs.lint.outputs.vm-tests) }}
     steps:
       # four test images with their intermediate images and update artifacts outgrow the free disk
       - name: Free disk space
