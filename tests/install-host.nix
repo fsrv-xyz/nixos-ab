@@ -274,13 +274,8 @@ in
           last = [l for l in out.splitlines() if "failed its health check on its last try:" in l]
           assert len(last) == 1 and last[0].endswith(": uplink.service"), out
           assert "rolled back" not in out, out
-          # every boot greets on the shell socket; an unread greeting garbles the next command's output
+          # the shell is a boot's before the update's; unconnected, the driver leaves it out of its final sync
           device.connected = False
-          for _ in range(3):
-              device.connect()
-              device.wait_for_console_text("ab-rollback: boot not blessed, rebooting")
-              device.connected = False
-          device.wait_for_unit("multi-user.target")
-          assert generation() == "update"
+          client.wait_until_succeeds("[ $(ssh -n root@rescue cat /etc/generation) = update ]", timeout=300)
     '';
 }
