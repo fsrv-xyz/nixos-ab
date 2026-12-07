@@ -109,9 +109,11 @@ while :; do
       ;;
     esac
     [[ $id == "$seen" ]] || deadline=$((SECONDS + patience)) seen=$id reported=''
-    if { read -r complete jobs && read -r status; } < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
-      "$target" 'echo "$(systemctl is-active boot-complete.target) $(systemctl list-jobs --no-legend boot-complete.target | wc -l)"
-        ab-status -json=short' 2>/dev/null); then
+    # the job before the state: a job that ends in between leaves the target active, not jobless and inactive
+    if { read -r boot jobs complete && read -r status; } < <(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 \
+      "$target" 'echo "$(</proc/sys/kernel/random/boot_id) $(systemctl list-jobs --no-legend boot-complete.target | wc -l)" \
+          "$(systemctl is-active boot-complete.target)"
+        ab-status -json=short' 2>/dev/null) && [[ $boot == "$id" ]]; then
       failed=$(yq -p json -o yaml '.failedUnits // [] | join(", ")' <<<"$status")
       at=$(yq -p json -o yaml '.rebootAt // ""' <<<"$status")
       waiting="$target runs $entry, not blessed yet${failed:+: $failed failed}${at:+; it reboots at $(date -d "$at" +%T)}"
